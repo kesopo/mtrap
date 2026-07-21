@@ -1,0 +1,915 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>メモリー・トラップス ＆ バトル（オンライン対応版）</title>
+    <!-- PeerJS for Free P2P Connection -->
+    <script src="https://unpkg.com/peerjs@1.5.2/dist/peerjs.min.js"></script>
+    <style>
+        :root {
+            --bg-color: #0f172a;
+            --panel-bg: #1e293b;
+            --text-color: #f8fafc;
+            --accent-p1: #38bdf8;
+            --accent-p2: #f43f5e;
+            --card-back: #334155;
+            --card-hover: #475569;
+        }
+        * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; }
+        body {
+            background-color: var(--bg-color);
+            color: var(--text-color);
+            min-height: 100vh;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            padding: 15px;
+            overflow-x: hidden;
+        }
+        header {
+            text-align: center;
+            margin-bottom: 10px;
+        }
+        h1 {
+            font-size: 1.6rem;
+            background: linear-gradient(90deg, var(--accent-p1), var(--accent-p2));
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            margin-bottom: 3px;
+        }
+        .subtitle {
+            font-size: 0.85rem;
+            color: #94a3b8;
+        }
+        
+        /* Setup / Lobby Screen */
+        #lobby-screen {
+            background: var(--panel-bg);
+            padding: 25px;
+            border-radius: 12px;
+            max-width: 450px;
+            width: 100%;
+            text-align: center;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.3);
+            display: flex;
+            flex-direction: column;
+            gap: 15px;
+            margin-top: 20px;
+        }
+        .lobby-section {
+            border-top: 1px solid #334155;
+            padding-top: 15px;
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+        }
+        input[type="text"] {
+            padding: 10px;
+            border-radius: 6px;
+            border: 1px solid #475569;
+            background: #0f172a;
+            color: white;
+            font-size: 1rem;
+            text-align: center;
+        }
+
+        /* Game Layout */
+        .game-container {
+            display: grid;
+            grid-template-columns: 260px 1fr 260px;
+            gap: 15px;
+            max-width: 1050px;
+            width: 100%;
+            display: none; /* hidden until connected */
+        }
+        @media (max-width: 900px) {
+            .game-container {
+                grid-template-columns: 1fr;
+            }
+        }
+        .panel {
+            background-color: var(--panel-bg);
+            border-radius: 12px;
+            padding: 12px;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.3);
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+        }
+        .player-panel.active {
+            border: 2px solid var(--active-color);
+            box-shadow: 0 0 12px rgba(56, 189, 248, 0.4);
+        }
+        .player-1 { --active-color: var(--accent-p1); }
+        .player-2 { --active-color: var(--accent-p2); }
+        
+        .player-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            border-bottom: 1px solid #334155;
+            padding-bottom: 6px;
+        }
+        .player-name {
+            font-weight: bold;
+            font-size: 1rem;
+        }
+        .player-1 .player-name { color: var(--accent-p1); }
+        .player-2 .player-name { color: var(--accent-p2); }
+        
+        .score-box {
+            font-size: 0.85rem;
+            background: rgba(0,0,0,0.2);
+            padding: 2px 6px;
+            border-radius: 4px;
+        }
+        
+        .items-section {
+            display: flex;
+            flex-direction: column;
+            gap: 5px;
+        }
+        .section-title {
+            font-size: 0.75rem;
+            color: #94a3b8;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+        }
+        .item-btn {
+            background: #334155;
+            border: 1px solid transparent;
+            color: white;
+            padding: 7px 8px;
+            border-radius: 6px;
+            cursor: pointer;
+            font-size: 0.8rem;
+            text-align: left;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            transition: all 0.2s;
+        }
+        .item-btn:hover:not(:disabled) {
+            background: #475569;
+            transform: translateY(-1px);
+        }
+        .item-btn.used {
+            opacity: 0.4;
+            cursor: not-allowed;
+            text-decoration: line-through;
+        }
+        .item-btn.ready {
+            border-color: #facc15;
+            box-shadow: 0 0 0 1px rgba(250, 204, 21, 0.25), 0 0 8px rgba(250, 204, 21, 0.2);
+            background: #475569;
+        }
+        .item-btn.selected {
+            border-color: #facc15;
+            background: #475569;
+            box-shadow: 0 0 0 1px rgba(250, 204, 21, 0.3), 0 0 10px rgba(250, 204, 21, 0.25);
+        }
+
+        .pairs-list {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 3px;
+            min-height: 35px;
+            background: rgba(0,0,0,0.2);
+            padding: 5px;
+            border-radius: 6px;
+        }
+        .mini-card {
+            width: 24px;
+            height: 34px;
+            background: #e2e8f0;
+            color: #0f172a;
+            border-radius: 3px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 0.9rem;
+            font-weight: bold;
+        }
+
+        /* Center Board Area */
+        .board-area {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            gap: 12px;
+            background-color: var(--panel-bg);
+            border-radius: 12px;
+            padding: 15px;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.3);
+            position: relative;
+        }
+        .turn-indicator {
+            font-size: 1rem;
+            font-weight: bold;
+            padding: 5px 14px;
+            border-radius: 20px;
+            background: #334155;
+            text-align: center;
+        }
+        .grid-16 {
+            display: grid;
+            grid-template-columns: repeat(4, 1fr);
+            gap: 10px;
+            width: 100%;
+            max-width: 380px;
+        }
+        .card {
+            aspect-ratio: 3/4;
+            background-color: var(--card-back);
+            border-radius: 8px;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 1.8rem;
+            user-select: none;
+            transition: transform 0.3s, background-color 0.2s, box-shadow 0.2s;
+            position: relative;
+        }
+        .card:hover {
+            background-color: var(--card-hover);
+        }
+        .card.flipped {
+            background-color: #f8fafc;
+            color: #0f172a;
+        }
+        .card.matched {
+            opacity: 0.9;
+            cursor: default;
+            background-color: #f8fafc;
+        }
+        .card.blind-hidden {
+            background: linear-gradient(135deg, #0f172a, #1e293b);
+            color: transparent;
+        }
+        .card.owner-p1 {
+            border: 3px solid var(--accent-p1);
+            box-shadow: inset 0 0 0 2px rgba(56, 189, 248, 0.2), 0 0 0 1px rgba(56, 189, 248, 0.2);
+        }
+        .card.owner-p2 {
+            border: 3px solid var(--accent-p2);
+            box-shadow: inset 0 0 0 2px rgba(244, 63, 94, 0.2), 0 0 0 1px rgba(244, 63, 94, 0.2);
+        }
+
+        .message-log {
+            font-size: 0.9rem;
+            color: #cbd5e1;
+            text-align: center;
+            min-height: 22px;
+        }
+
+        /* Floating Stamp Display */
+        #stamp-popup {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%) scale(0);
+            background: rgba(15, 23, 42, 0.95);
+            border: 3px solid #38bdf8;
+            padding: 15px 30px;
+            border-radius: 14px;
+            font-size: 1.6rem;
+            font-weight: bold;
+            z-index: 100;
+            pointer-events: none;
+            transition: transform 0.2s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+            text-align: center;
+            box-shadow: 0 10px 25px rgba(0,0,0,0.5);
+        }
+        #stamp-popup.show {
+            transform: translate(-50%, -50%) scale(1);
+        }
+
+        .btn-main {
+            background: linear-gradient(135deg, #3b82f6, #1d4ed8);
+            color: white;
+            border: none;
+            padding: 8px 16px;
+            border-radius: 6px;
+            cursor: pointer;
+            font-weight: bold;
+            transition: opacity 0.2s;
+            font-size: 0.9rem;
+        }
+        .btn-main:hover {
+            opacity: 0.9;
+        }
+        .btn-secondary {
+            background: #475569;
+            color: white;
+            border: none;
+            padding: 6px 12px;
+            border-radius: 6px;
+            cursor: pointer;
+            font-size: 0.85rem;
+        }
+
+        /* Modal Overlay */
+        .modal {
+            position: fixed;
+            top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(0,0,0,0.8);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            z-index: 1000;
+            display: none;
+        }
+        .modal-content {
+            background: var(--panel-bg);
+            padding: 25px;
+            border-radius: 12px;
+            text-align: center;
+            max-width: 380px;
+            width: 90%;
+            display: flex;
+            flex-direction: column;
+            gap: 12px;
+        }
+    </style>
+</head>
+<body>
+
+    <header>
+        <h1>メモリー・トラップス ＆ バトル</h1>
+        <p class="subtitle">オンライン対戦版（無料P2P接続）</p>
+    </header>
+
+    <!-- LOBBY SCREEN -->
+    <div id="lobby-screen">
+        <h2>オンライン対戦ロビー</h2>
+        <p style="font-size: 0.85rem; color: #94a3b8;">友達にルームIDを共有するか、相手のIDを入力して接続してください。</p>
+        
+        <div class="lobby-section">
+            <button class="btn-main" onclick="createRoom()">部屋を作る (ホスト)</button>
+            <div id="my-id-container" style="display:none; font-size: 0.85rem; word-break: break-all;">
+                あなたのルームID: <br><strong id="my-peer-id" style="color: #38bdf8; font-size: 1rem;">生成中...</strong>
+            </div>
+        </div>
+
+        <div class="lobby-section">
+            <input type="text" id="target-peer-id" placeholder="相手のルームIDを入力">
+            <button class="btn-main" onclick="joinRoom()">部屋に参加する (ゲスト)</button>
+            <button class="btn-secondary" onclick="quickJoinRoom()">ホストがすでにいるならすぐに遊ぶ</button>
+        </div>
+        <div id="connection-status" style="font-size: 0.85rem; color: #facc15;"></div>
+    </div>
+
+    <!-- MAIN GAME CONTAINER (Single Player View) -->
+    <div class="game-container" id="game-container">
+        <!-- PLAYER 1 PANEL (Host) -->
+        <div id="panel-p1" class="panel player-panel player-1 active">
+            <div class="player-header">
+                <span class="player-name">Player 1 (あなた)</span>
+                <span class="score-box" id="score-p1">ペア: 0組</span>
+            </div>
+            
+            <div class="items-section">
+                <span class="section-title">特殊アイテム (各1回)</span>
+                <button id="btn-item-p1-declaration" class="item-btn" onclick="useItem('declaration')">
+                    <span>🎯 宣言カード</span> <span id="cnt-item-p1-declaration">1</span>
+                </button>
+                <button id="btn-item-p1-swap" class="item-btn" onclick="useItem('swap')">
+                    <span>🔄 1枚入れ替え</span> <span id="cnt-item-p1-swap">1</span>
+                </button>
+                <button id="btn-item-p1-blind" class="item-btn" onclick="useItem('blind')">
+                    <span>👁️ ブラインド</span> <span id="cnt-item-p1-blind">1</span>
+                </button>
+            </div>
+
+            <div class="items-section">
+                <span class="section-title">獲得ペア一覧</span>
+                <div id="pairs-p1" class="pairs-list"></div>
+            </div>
+        </div>
+
+        <!-- CENTER BOARD -->
+        <div class="board-area">
+            <div id="turn-indicator" class="turn-indicator">自分のターン</div>
+            <div id="message-log" class="message-log">カードを2枚めくってください。</div>
+            
+            <div class="grid-16" id="card-grid"></div>
+        </div>
+
+        <!-- PLAYER 2 PANEL (Guest) -->
+        <div id="panel-p2" class="panel player-panel player-2">
+            <div class="player-header">
+                <span class="player-name" id="p2-name-label">Player 2 (相手)</span>
+                <span class="score-box" id="score-p2">ペア: 0組</span>
+            </div>
+            
+            <div class="items-section">
+                <span class="section-title">特殊アイテム (各1回)</span>
+                <button id="btn-item-p2-declaration" class="item-btn" onclick="useItem('declaration')">
+                    <span>🎯 宣言カード</span> <span id="cnt-item-p2-declaration">1</span>
+                </button>
+                <button id="btn-item-p2-swap" class="item-btn" onclick="useItem('swap')">
+                    <span>🔄 1枚入れ替え</span> <span id="cnt-item-p2-swap">1</span>
+                </button>
+                <button id="btn-item-p2-blind" class="item-btn" onclick="useItem('blind')">
+                    <span>👁️ ブラインド</span> <span id="cnt-item-p2-blind">1</span>
+                </button>
+            </div>
+
+            <div class="items-section">
+                <span class="section-title">獲得ペア一覧</span>
+                <div id="pairs-p2" class="pairs-list"></div>
+            </div>
+        </div>
+    </div>
+
+    <!-- STAMP POPUP OVERLAY -->
+    <div id="stamp-popup"></div>
+
+    <!-- RESULT MODAL -->
+    <div id="result-modal" class="modal">
+        <div class="modal-content">
+            <h2 id="winner-title" style="color: #facc15;">ゲーム終了！</h2>
+            <p id="winner-text" style="font-size: 1rem;"></p>
+            <button class="btn-main" onclick="location.reload()">ロビーに戻る</button>
+        </div>
+    </div>
+
+    <script>
+        let peer, conn;
+        let isHost = false;
+        let myRole = 1; // 1 for Host, 2 for Guest
+        
+        const symbols = ['🍎', '🍌', '🍇', '🍉', '🍓', '🍒', '🍍', '🥝'];
+        let deck = [];
+        let turn = 1;
+        let selectedCards = [];
+        let canClick = true;
+        let gameState = 'normal';
+        let activeItem = null;
+        let swapFirstIndex = null;
+        let blindActive = false;
+        let declarationBonusActive = false;
+        let declarationBonusOwner = null;
+
+        let players = {
+            1: { pairs: [], items: { declaration: 1, swap: 1, blind: 1 } },
+            2: { pairs: [], items: { declaration: 1, swap: 1, blind: 1 } }
+        };
+
+        // --- PeerJS Connection Setup ---
+        function createRoom() {
+            isHost = true;
+            myRole = 1;
+            peer = new Peer();
+            
+            peer.on('open', (id) => {
+                localStorage.setItem('mtrap-last-host-id', id);
+                document.getElementById('my-id-container').style.display = 'block';
+                document.getElementById('my-peer-id').innerText = id;
+                document.getElementById('connection-status').innerText = '相手の接続を待っています...';
+            });
+
+            peer.on('connection', (connection) => {
+                conn = connection;
+                setupConnection();
+                document.getElementById('connection-status').innerText = '接続成功！ゲームを開始します...';
+                
+                // Initialize game state and send to guest
+                initDeck();
+                sendData({ type: 'INIT', deck, players, turn });
+                startGameUI();
+            });
+        }
+
+        function quickJoinRoom() {
+            const targetId = localStorage.getItem('mtrap-last-host-id') || document.getElementById('target-peer-id').value.trim();
+            if (!targetId) {
+                alert('まだホストのルームIDが見つかりません。入力欄にルームIDを入れてください。');
+                return;
+            }
+            connectToRoom(targetId, true);
+        }
+
+        function joinRoom() {
+            const targetId = document.getElementById('target-peer-id').value.trim();
+            if (!targetId) {
+                alert('ルームIDを入力してください');
+                return;
+            }
+            connectToRoom(targetId, false);
+        }
+
+        function connectToRoom(targetId, isQuickJoin) {
+            isHost = false;
+            myRole = 2;
+
+            peer = new Peer();
+            peer.on('open', () => {
+                document.getElementById('connection-status').innerText = isQuickJoin ? 'ホストに接続中...' : '接続中...';
+                conn = peer.connect(targetId);
+                setupConnection();
+            });
+        }
+
+        function setupConnection() {
+            conn.on('open', () => {
+                if (!isHost) {
+                    document.getElementById('connection-status').innerText = '接続成功！ホストの開始を待っています...';
+                    startGameUI();
+                }
+            });
+
+            conn.on('data', (data) => {
+                handleNetworkData(data);
+            });
+
+            conn.on('close', () => {
+                alert('相手との接続が切断されました。');
+                location.reload();
+            });
+        }
+
+        function sendData(data) {
+            if (conn && conn.open) {
+                conn.send(data);
+            }
+        }
+
+        function startGameUI() {
+            document.getElementById('lobby-screen').style.display = 'none';
+            document.getElementById('game-container').style.display = 'grid';
+            
+            // Adjust panel headers based on role
+            if (myRole === 2) {
+                document.querySelector('.player-1 .player-name').innerText = 'Player 1 (相手)';
+                document.querySelector('.player-2 .player-name').innerText = 'Player 2 (あなた)';
+            }
+            renderBoard();
+            updateUI();
+        }
+
+        // --- Game Logic ---
+        function initDeck() {
+            let cardSymbols = [...symbols, ...symbols];
+            cardSymbols.sort(() => Math.random() - 0.5);
+            deck = cardSymbols.map((sym, index) => ({
+                id: index,
+                symbol: sym,
+                flipped: false,
+                matched: false,
+                hiddenByBlind: false
+            }));
+        }
+
+        function renderBoard() {
+            const grid = document.getElementById('card-grid');
+            grid.innerHTML = '';
+
+            deck.forEach((card, index) => {
+                const el = document.createElement('div');
+                el.className = 'card';
+                const shouldHide = blindActive && !card.matched && (card.flipped || card.hiddenByBlind);
+
+                if (card.matched) {
+                    el.classList.add('matched');
+                    el.classList.add('flipped');
+                    el.innerText = card.symbol;
+                } else if (shouldHide) {
+                    el.classList.add('blind-hidden');
+                    el.innerText = '❓';
+                } else if (card.flipped) {
+                    el.classList.add('flipped');
+                    el.innerText = card.symbol;
+                } else {
+                    el.innerText = '❓';
+                }
+                if (card.owner === 1) {
+                    el.classList.add('owner-p1');
+                } else if (card.owner === 2) {
+                    el.classList.add('owner-p2');
+                }
+                el.onclick = () => handleCardClick(index);
+                grid.appendChild(el);
+            });
+        }
+
+        function updateUI() {
+            document.getElementById('panel-p1').className = `panel player-panel player-1 ${turn === 1 ? 'active' : ''}`;
+            document.getElementById('panel-p2').className = `panel player-panel player-2 ${turn === 2 ? 'active' : ''}`;
+            
+            const isMyTurn = (turn === myRole);
+            document.getElementById('turn-indicator').innerText = isMyTurn ? 'あなたのターン' : '相手のターン';
+
+            [1, 2].forEach(role => {
+                ['declaration', 'swap', 'blind'].forEach(item => {
+                    const btn = document.getElementById(`btn-item-p${role}-${item}`);
+                    const cnt = document.getElementById(`cnt-item-p${role}-${item}`);
+                    if (!btn || !cnt) return;
+
+                    const remaining = players[role].items[item];
+                    cnt.innerText = remaining;
+                    const isMyPanel = role === myRole;
+                    const isTrapItem = item === 'blind' || item === 'swap';
+                    const canUseNow = isMyPanel && remaining > 0 && gameState === 'normal' && (turn === myRole || isTrapItem);
+
+                    btn.disabled = !canUseNow;
+                    btn.classList.toggle('used', remaining <= 0);
+                    btn.classList.toggle('ready', canUseNow);
+                    btn.classList.toggle('selected', activeItem === item);
+                });
+            });
+
+            // Pairs display
+            [1, 2].forEach(p => {
+                const pairsContainer = document.getElementById(`pairs-p${p}`);
+                pairsContainer.innerHTML = '';
+                players[p].pairs.forEach(sym => {
+                    const mCard = document.createElement('div');
+                    mCard.className = 'mini-card';
+                    mCard.innerText = sym;
+                    pairsContainer.appendChild(mCard);
+                });
+                document.getElementById(`score-p${p}`).innerText = `ペア: ${players[p].pairs.length}組`;
+            });
+        }
+
+        function useItem(type) {
+            const isTrapItem = type === 'blind' || type === 'swap';
+            if (turn !== myRole && !isTrapItem) {
+                setMessage("自分のターンでのみアイテムを使えます！");
+                return;
+            }
+            if (players[myRole].items[type] <= 0) {
+                setMessage("このアイテムはすでに使用済みです！");
+                return;
+            }
+            if (gameState !== 'normal') {
+                setMessage("現在はアイテムを使用できません。");
+                return;
+            }
+
+            activeItem = type;
+            if (type === 'declaration') {
+                setMessage("【宣言カード発動】ペアだと思うカードを1枚目めくってください。");
+                gameState = 'declaration_card_1';
+            } else if (type === 'swap') {
+                setMessage("【1枚入れ替え発動】まだ開いていないカードを選んでください。");
+                gameState = 'swap_select_1';
+            } else if (type === 'blind') {
+                executeBlindItem();
+            }
+            updateUI();
+        }
+
+        function executeBlindItem() {
+            blindActive = true;
+            deck.forEach(card => {
+                if (card.flipped && !card.matched) {
+                    card.hiddenByBlind = true;
+                }
+            });
+            players[myRole].items.blind = 0;
+            activeItem = null;
+            gameState = 'normal';
+            renderBoard();
+            sendStampPopup('ブラインド発動！このターンは開いたカードが見えなくなる… 👁️');
+            setMessage('【ブラインド】このターンの間、開いているカードが見えなくなります。');
+            syncAndCheckGameOver();
+        }
+
+        function handleCardClick(index) {
+            if (!canClick) return;
+            const isMyTurn = turn === myRole;
+            const isSwapSelection = gameState === 'swap_select_1' || gameState === 'swap_select_2';
+            if (!isMyTurn && !isSwapSelection) {
+                setMessage("相手のターンです！");
+                return;
+            }
+            const card = deck[index];
+            if (card.matched || card.flipped) return;
+
+            // Swap Item Mode
+            if (gameState === 'swap_select_1') {
+                swapFirstIndex = index;
+                renderBoard();
+                setMessage("【1枚入れ替え】まだ開いていないカードを選んでください。 ");
+                gameState = 'swap_select_2';
+                return;
+            }
+            if (gameState === 'swap_select_2') {
+                if (index === swapFirstIndex || card.matched || card.flipped) return;
+                let temp = deck[swapFirstIndex].symbol;
+                deck[swapFirstIndex].symbol = deck[index].symbol;
+                deck[index].symbol = temp;
+
+                renderBoard();
+
+                players[myRole].items.swap = 0;
+                sendStampPopup("カードの配置が入れ替わった…!? 🔄");
+                setMessage("カードの場所を入れ替えました！");
+                activeItem = null;
+                gameState = 'normal';
+                swapFirstIndex = null;
+                syncState();
+                return;
+            }
+
+            // Normal or Declaration Turn
+            if (gameState === 'normal' || gameState === 'waiting_second_card' || gameState === 'declaration_card_1' || gameState === 'declaration_card_2') {
+                card.flipped = true;
+                selectedCards.push(index);
+                renderBoard();
+
+                if (gameState === 'declaration_card_1') {
+                    setMessage("【宣言カード】的中させる2枚目のカードを選んでください！");
+                    gameState = 'declaration_card_2';
+                } else if (gameState === 'normal' && selectedCards.length === 1) {
+                    gameState = 'waiting_second_card';
+                    setMessage("もう1枚カードをめくってください。");
+                }
+
+                if (selectedCards.length === 2) {
+                    processPairCheck();
+                }
+            }
+            syncState();
+        }
+
+        function processPairCheck() {
+            canClick = false;
+            const [idx1, idx2] = selectedCards;
+            const c1 = deck[idx1];
+            const c2 = deck[idx2];
+            const isDeclaration = (activeItem === 'declaration');
+
+            if (c1.symbol === c2.symbol) {
+                c1.matched = true;
+                c2.matched = true;
+                c1.owner = turn;
+                c2.owner = turn;
+                players[turn].pairs.push(c1.symbol);
+
+                if (isDeclaration) {
+                    declarationBonusActive = true;
+                    declarationBonusOwner = turn;
+                    sendStampPopup("宣言通りペア的中！大ドヤッ 😎✨");
+                    setMessage("見事ペア成立！宣言成功ボーナスで、次に失敗してもあなたのターンを続けられます。");
+                    players[turn].items.declaration = 0;
+                } else {
+                    setMessage("ペア成立！もう一度あなたのターンです。");
+                }
+
+                activeItem = null;
+                selectedCards = [];
+                gameState = 'normal';
+                renderBoard();
+                updateUI();
+
+                if (checkGameOverLocally()) return;
+
+                setTimeout(() => {
+                    canClick = true;
+                    gameState = 'normal';
+                    syncState();
+                }, 800);
+
+            } else {
+                const shouldKeepTurn = declarationBonusActive && turn === declarationBonusOwner;
+
+                if (isDeclaration) {
+                    sendStampPopup("宣言失敗…ペナルティ 😱");
+                    setMessage("宣言失敗！獲得済みペアから1組没収されます…");
+                    players[turn].items.declaration = 0;
+                    if (players[turn].pairs.length > 0) {
+                        players[turn].pairs.pop();
+                    }
+                } else if (shouldKeepTurn) {
+                    setMessage("宣言ボーナスで失敗しても、もう一度あなたのターンです。");
+                } else {
+                    setMessage("ペアではありませんでした…ターン交代です。");
+                }
+
+                setTimeout(() => {
+                    c1.flipped = false;
+                    c2.flipped = false;
+                    selectedCards = [];
+                    activeItem = null;
+                    renderBoard();
+                    
+                    if (shouldKeepTurn) {
+                        gameState = 'normal';
+                        canClick = true;
+                        declarationBonusActive = false;
+                        declarationBonusOwner = null;
+                        blindActive = false;
+                        deck.forEach(card => {
+                            if (!card.matched) {
+                                card.hiddenByBlind = false;
+                            }
+                        });
+                        updateUI();
+                        syncState();
+                        return;
+                    }
+
+                    turn = turn === 1 ? 2 : 1;
+                    gameState = 'normal';
+                    canClick = true;
+                    declarationBonusActive = false;
+                    declarationBonusOwner = null;
+                    blindActive = false;
+                    deck.forEach(card => {
+                        if (!card.matched) {
+                            card.hiddenByBlind = false;
+                        }
+                    });
+                    updateUI();
+                    syncState();
+                }, 1200);
+            }
+        }
+
+        function checkGameOverLocally() {
+            const allMatched = deck.every(card => card.matched);
+            if (allMatched) {
+                let p1Score = players[1].pairs.length;
+                let p2Score = players[2].pairs.length;
+                let text = `Player 1: ${p1Score}組 vs Player 2: ${p2Score}組<br>`;
+                if (p1Score > p2Score) text += "<b>勝者: Player 1 🏆</b>";
+                else if (p2Score > p1Score) text += "<b>勝者: Player 2 🏆</b>";
+                else text += "<b>引き分け！ 🤝</b>";
+                
+                document.getElementById('winner-text').innerHTML = text;
+                document.getElementById('result-modal').style.display = 'flex';
+                return true;
+            }
+            return false;
+        }
+
+        // --- Network Synchronization ---
+        function syncState() {
+            sendData({
+                type: 'STATE_UPDATE',
+                deck,
+                players,
+                turn,
+                gameState,
+                activeItem,
+                blindActive,
+                declarationBonusActive,
+                declarationBonusOwner
+            });
+        }
+
+        function syncAndCheckGameOver() {
+            syncState();
+            checkGameOverLocally();
+            updateUI();
+        }
+
+        function sendStampPopup(text) {
+            sendData({ type: 'STAMP', text });
+            showStamp(text);
+        }
+
+        function showStamp(text) {
+            const popup = document.getElementById('stamp-popup');
+            popup.innerText = text;
+            popup.classList.add('show');
+            setTimeout(() => {
+                popup.classList.remove('show');
+            }, 1200);
+        }
+
+        function setMessage(msg) {
+            document.getElementById('message-log').innerText = msg;
+        }
+
+        function handleNetworkData(data) {
+            if (data.type === 'INIT') {
+                deck = data.deck;
+                players = data.players;
+                turn = data.turn;
+                startGameUI();
+            } else if (data.type === 'STATE_UPDATE') {
+                deck = data.deck;
+                players = data.players;
+                turn = data.turn;
+                gameState = data.gameState;
+                activeItem = data.activeItem;
+                blindActive = data.blindActive || false;
+                declarationBonusActive = data.declarationBonusActive || false;
+                declarationBonusOwner = data.declarationBonusOwner || null;
+                renderBoard();
+                updateUI();
+                checkGameOverLocally();
+            } else if (data.type === 'STAMP') {
+                showStamp(data.text);
+            }
+        }
+    </script>
+</body>
+</html>
